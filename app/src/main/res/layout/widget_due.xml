@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp"
+    android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="DueMitra" android:textColor="#0B3D6B" android:textSize="14sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/w_l1" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="6dp" android:textColor="#0F172A" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/w_l2" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="4dp" android:textColor="#0F172A" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/w_l3" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="4dp" android:textColor="#0F172A" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/w_k" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="6dp" android:textColor="#059669" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
+</LinearLayout>

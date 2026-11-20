@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- receipt -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M36,30h36a3,3 0,0 1,3 3v45l-6,-4 -6,4 -6,-4 -6,4 -6,-4 -6,4 -6,-4 -6,4V33a3,3 0,0 1,3 -3z"/>
+    <path android:fillColor="#0B3D6B" android:pathData="M42,40h24v4h-24zM42,49h24v4h-24zM42,58h14v4h-14z"/>
+    <!-- mint check badge -->
+    <path android:fillColor="#2DD4BF" android:pathData="M72,66m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0"/>
+    <path android:fillColor="#0B3D6B" android:pathData="M67.5,66.5l3,3 6,-6 -1.8,-1.8 -4.2,4.2 -1.2,-1.2z"/>
+</vector>
