@@ -34,7 +34,6 @@ import com.tasrif.duemitra.AuthApi
 import com.tasrif.duemitra.Config
 import com.tasrif.duemitra.Fmt
 import com.tasrif.duemitra.Prefs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Decorative background used by login and lock screens. */
@@ -80,42 +79,38 @@ private fun GlassPill(icon: ImageVector, text: String) {
     }
 }
 
+/** Opens the Tasrif Seva Point website (register / buy Premium / forgot password). */
+fun openSite(c: android.content.Context, path: String = "") {
+    runCatching {
+        c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Config.SITE_URL + path))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
 @Composable
-fun LoginScreen(onLoggedIn: (String, String, String) -> Unit, onGuest: () -> Unit) {
+fun LoginScreen(onLoggedIn: (name: String, phone: String, hash: String, plan: String, expiry: String) -> Unit) {
     val t = tx()
+    val c = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = Prefs(androidx.compose.ui.platform.LocalContext.current)
-    var step by rememberSaveable { mutableStateOf(0) }
-    var name by rememberSaveable { mutableStateOf(prefs.userName) }
-    var email by rememberSaveable { mutableStateOf(prefs.userEmail) }
-    var code by rememberSaveable { mutableStateOf("") }
+    val prefs = Prefs(c)
+    var phone by rememberSaveable { mutableStateOf(prefs.userEmail) }
+    var pass by rememberSaveable { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
-    var left by remember { mutableStateOf(0) }
 
-    LaunchedEffect(left) { if (left > 0) { delay(1000); left-- } }
-
-    fun send() {
+    fun login() {
         err = ""
-        val n = name.trim(); val e = email.trim().lowercase()
-        if (n.length < 2) { err = t.s("Enter your name or shop name", "আপনার নাম বা দোকানের নাম লিখুন"); return }
-        if (!Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(e)) { err = t.s("Enter a correct Gmail address", "সঠিক Gmail লিখুন, যেমন name@gmail.com"); return }
+        val ph = AuthApi.cleanPhone(phone)
+        if (ph.length != 10) { err = AuthApi.message(t, "bad_phone"); return }
+        if (pass.isBlank()) { err = AuthApi.message(t, "bad_pass"); return }
         loading = true
+        val h = AuthApi.hash(ph, pass.trim())
         scope.launch {
-            val r = AuthApi.sendCode(n, e)
+            val r = AuthApi.login(ph, h)
             loading = false
-            if (r.ok) { email = e; code = ""; step = 1; left = 30 } else err = AuthApi.message(t, r.msg)
-        }
-    }
-
-    fun verify() {
-        if (code.length < 6) { err = t.s("Type all 6 digits", "৬টা সংখ্যাই লিখুন"); return }
-        err = ""; loading = true
-        scope.launch {
-            val r = AuthApi.verify(email, code)
-            loading = false
-            if (r.ok && r.token.isNotBlank()) onLoggedIn(name.trim().ifBlank { r.name }, email, r.token)
-            else { err = AuthApi.message(t, r.msg); code = "" }
+            if (r.ok) onLoggedIn(r.name, ph, h, r.plan, r.expiry)
+            else err = AuthApi.message(t, r.msg)
         }
     }
 
@@ -144,90 +139,113 @@ fun LoginScreen(onLoggedIn: (String, String, String) -> Unit, onGuest: () -> Uni
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 460.dp)
             ) {
                 Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp)) {
-                    if (step == 0) {
-                        Text(t.s("Sign in", "লগইন করুন"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(t.s("Just your name and Gmail. No password.", "শুধু নাম আর Gmail। কোনো পাসওয়ার্ড লাগবে না।"),
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = name, onValueChange = { name = it.take(60); err = "" },
-                            label = { Text(t.s("Your name or shop name", "আপনার নাম বা দোকানের নাম")) },
-                            leadingIcon = { Icon(Icons.Filled.Storefront, null) },
-                            singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = email, onValueChange = { email = it.trim().take(80); err = "" },
-                            label = { Text("Gmail") }, placeholder = { Text("example@gmail.com") },
-                            leadingIcon = { Icon(Icons.Filled.Email, null) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                        )
-                        ErrorText(err)
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { send() }, enabled = !loading,
-                            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)
-                        ) {
-                            if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                            else {
-                                Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text(t.s("Send code to Gmail", "Gmail-এ কোড পাঠান"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text(t.s("Sign in", "লগইন করুন"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(t.s("Use the same mobile number and password as the ${Config.BRAND} website.",
+                        "${Config.BRAND} ওয়েবসাইটের একই মোবাইল নম্বর আর পাসওয়ার্ড দিন।"),
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = phone, onValueChange = { phone = it.take(16); err = "" },
+                        label = { Text(t.s("Mobile number", "মোবাইল নম্বর")) },
+                        placeholder = { Text("98XXXXXXXX") },
+                        leadingIcon = { Icon(Icons.Filled.Phone, null) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = pass, onValueChange = { pass = it.take(60); err = "" },
+                        label = { Text(t.s("Password", "পাসওয়ার্ড")) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                        trailingIcon = {
+                            IconButton(onClick = { show = !show }) {
+                                Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "show")
                             }
+                        },
+                        visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None
+                            else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    ErrorText(err)
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { login() }, enabled = !loading,
+                        modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)
+                    ) {
+                        if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                        else {
+                            Icon(Icons.AutoMirrored.Filled.Login, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                            Text(t.s("Log in", "লগইন"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        TextButton(onClick = onGuest, modifier = Modifier.fillMaxWidth()) {
-                            Text(t.s("Use without login (only my own bills)", "লগইন ছাড়া চালান (শুধু নিজের বিল)"))
-                            Icon(Icons.Filled.ChevronRight, null)
-                        }
-                        if (!AuthApi.enabled) {
-                            Spacer(Modifier.height(4.dp))
-                            Note(t.s("Login server is not connected yet. You can use everything without login for now.",
-                                "লগইন সার্ভার এখনো যুক্ত হয়নি। আপাতত লগইন ছাড়াই সব চালানো যাবে।"),
-                                Icons.Filled.Info, Color(0xFF92400E), Color(0xFFFEF3C7))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Note(t.s("We only take your name and Gmail. Never bank, card, Aadhaar or OTP of any bank.",
-                            "শুধু নাম আর Gmail নেওয়া হয়। ব্যাংক, কার্ড, আধার বা কোনো ব্যাংকের OTP কখনো চাওয়া হয় না।"))
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { step = 0; err = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "back") }
-                            Text(t.s("Enter code", "কোড লিখুন"), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(t.s("We sent a 6-digit code to", "৬ সংখ্যার কোড পাঠানো হয়েছে"),
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(email, color = Info, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(18.dp))
-                        OtpBoxes(code) { v ->
-                            code = v; err = ""
-                            if (v.length == 6 && !loading) verify()
-                        }
-                        ErrorText(err)
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = { verify() }, enabled = !loading,
-                            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Color.White)
-                        ) {
-                            if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Text(t.s("Verify & sign in", "যাচাই করে লগইন"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        if (left > 0) {
-                            Text(t.s("Resend code in ${left}s", "আবার কোড পাঠানো যাবে ${Fmt.digits(left.toString(), t.bn)} সেকেন্ড পরে"),
-                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                        } else {
-                            TextButton(onClick = { send() }, modifier = Modifier.fillMaxWidth()) { Text(t.s("Resend code", "আবার কোড পাঠান")) }
-                        }
-                        Text(t.s("Not in inbox? Check the Spam folder.", "Inbox-এ না পেলে Spam ফোল্ডার দেখুন।"),
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Note(t.s("DueMitra is free for ${Config.BRAND} Premium members. No account yet? Register on the website and take Premium.",
+                        "DueMitra শুধু ${Config.BRAND}-এর Premium মেম্বারদের জন্য, বিনা খরচে। অ্যাকাউন্ট নেই? ওয়েবসাইটে রেজিস্টার করে Premium নিন।"),
+                        Icons.Filled.WorkspacePremium, Color(0xFF92400E), Color(0xFFFEF3C7))
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { openSite(c) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Filled.Language, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(t.s("Open website — Register / Premium", "ওয়েবসাইট খুলুন — রেজিস্টার / Premium"))
+                    }
+                    TextButton(onClick = { openSite(c) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(t.s("Forgot password? Reset it on the website", "পাসওয়ার্ড ভুলে গেছেন? ওয়েবসাইট থেকে ঠিক করুন"), fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Note(t.s("Bills, khata and customer numbers stay only on this phone. Never bank, card, Aadhaar or OTP.",
+                        "বিল, খাতা আর গ্রাহকের নম্বর শুধু এই ফোনেই থাকে। ব্যাংক, কার্ড, আধার বা OTP কখনো চাওয়া হয় না।"))
                     Spacer(Modifier.height(10.dp))
                     Text("by ${Config.BRAND}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+/** Shown when the member is logged in but Premium is not active / has expired. */
+@Composable
+fun PremiumScreen(name: String, phone: String, expiry: String, checking: Boolean, msg: String, onRecheck: () -> Unit, onLogout: () -> Unit) {
+    val t = tx()
+    val c = androidx.compose.ui.platform.LocalContext.current
+    HeroBackground {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Spacer(Modifier.height(40.dp))
+            LogoTile(70)
+            Spacer(Modifier.height(18.dp))
+            Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.WorkspacePremium, null, tint = Saffron, modifier = Modifier.size(52.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(t.s("Premium needed", "Premium দরকার"), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        (if (name.isNotBlank()) t.s("Hello $name. ", "নমস্কার $name। ") else "") +
+                        (if (expiry.isNotBlank()) t.s("Your Premium ended on $expiry. ", "আপনার Premium-এর মেয়াদ $expiry তারিখে শেষ হয়েছে। ") else
+                            t.s("Your account does not have Premium yet. ", "আপনার অ্যাকাউন্টে এখনো Premium নেই। ")) +
+                        t.s("DueMitra works only for ${Config.BRAND} Premium members. Take or renew Premium on the website, then tap \"Check again\".",
+                            "DueMitra শুধু ${Config.BRAND}-এর Premium মেম্বাররা চালাতে পারেন। ওয়েবসাইট থেকে Premium নিন বা রিনিউ করুন, তারপর \"আবার দেখুন\" চাপুন।"),
+                        fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("📱 $phone", fontSize = 13.sp, color = Info, modifier = Modifier.padding(top = 8.dp))
+                    ErrorText(msg)
+                    Spacer(Modifier.height(14.dp))
+                    Button(onClick = { openSite(c, "/#plans") }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)) {
+                        Icon(Icons.Filled.WorkspacePremium, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(t.s("Take Premium on website", "ওয়েবসাইটে Premium নিন"), fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onRecheck, enabled = !checking, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+                        if (checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else { Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(t.s("Check again", "আবার দেখুন")) }
+                    }
+                    TextButton(onClick = onLogout) { Text(t.s("Log in with another number", "অন্য নম্বরে লগইন"), color = Danger) }
+                    Text(t.s("Your bills and khata are safe on this phone. They come back as soon as Premium is active.",
+                        "আপনার বিল আর খাতা এই ফোনেই নিরাপদে আছে। Premium চালু হলেই সব আবার দেখা যাবে।"),
+                        fontSize = 12.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

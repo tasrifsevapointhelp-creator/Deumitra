@@ -69,27 +69,57 @@ fun DueApp(openReq: MutableState<Pair<String, Long>?>) {
     val prefs = remember { Prefs(c) }
     var bn by remember { mutableStateOf(prefs.bangla) }
     var dark by remember { mutableStateOf(prefs.dark) }
-    var session by remember { mutableStateOf(Session(prefs.userName, prefs.userEmail, prefs.token, prefs.guest)) }
+    var session by remember { mutableStateOf(Session(prefs.userName, prefs.userEmail, if (prefs.loggedIn) prefs.token else "", false)) }
+    var plan by remember { mutableStateOf(prefs.plan) }
+    var expiry by remember { mutableStateOf(prefs.expiry) }
+    var checking by remember { mutableStateOf(false) }
+    var checkMsg by remember { mutableStateOf("") }
     var unlocked by remember { mutableStateOf(!prefs.lockOn || prefs.pinHash.isBlank()) }
+    val scope = rememberCoroutineScope()
+
+    fun doLogout() { prefs.logout(); plan = ""; expiry = ""; checkMsg = ""; session = Session("", "", "", false) }
+
+    /** Ask the website server again: is this member still Premium? (password changed / blocked → logout) */
+    fun recheck(force: Boolean) {
+        if (!session.loggedIn || checking) return
+        if (!force && System.currentTimeMillis() - prefs.lastCheck < Config.RECHECK_MS && AuthApi.isPremium(plan, expiry)) return
+        checking = true; checkMsg = ""
+        scope.launch {
+            val r = AuthApi.login(session.email, session.token)
+            checking = false
+            if (r.network) { if (force) checkMsg = AuthApi.message(Tx(bn), "network"); return@launch }
+            if (!r.ok) { doLogout(); return@launch }
+            prefs.lastCheck = System.currentTimeMillis()
+            prefs.plan = r.plan; prefs.expiry = r.expiry; plan = r.plan; expiry = r.expiry
+            if (r.name.isNotBlank()) { prefs.userName = r.name; session = session.copy(name = r.name) }
+            if (force && !AuthApi.isPremium(r.plan, r.expiry)) checkMsg = Tx(bn).s("Premium is still not active.", "এখনো Premium চালু হয়নি।")
+        }
+    }
+    LaunchedEffect(session.loggedIn) { recheck(false) }
 
     CompositionLocalProvider(LocalTx provides Tx(bn)) {
         DueTheme(dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
                     !unlocked -> LockScreen { unlocked = true }
-                    !session.loggedIn && !session.guest -> LoginScreen(
-                        onLoggedIn = { n, e, tok ->
-                            prefs.userName = n; prefs.userEmail = e; prefs.token = tok; prefs.guest = false
-                            session = Session(n, e, tok, false)
-                        },
-                        onGuest = { prefs.guest = true; session = session.copy(guest = true) }
+                    !session.loggedIn -> LoginScreen(
+                        onLoggedIn = { n, ph, h, pl, ex ->
+                            prefs.userName = n; prefs.userEmail = ph; prefs.token = h; prefs.markV2()
+                            prefs.plan = pl; prefs.expiry = ex; prefs.lastCheck = System.currentTimeMillis()
+                            plan = pl; expiry = ex; checkMsg = ""
+                            session = Session(n, ph, h, false)
+                        }
+                    )
+                    !AuthApi.isPremium(plan, expiry) -> PremiumScreen(
+                        name = session.name, phone = session.email, expiry = expiry, checking = checking, msg = checkMsg,
+                        onRecheck = { recheck(true) }, onLogout = { doLogout() }
                     )
                     else -> MainScaffold(
                         prefs = prefs, session = session, openReq = openReq, bn = bn, dark = dark,
                         onLang = { bn = it; prefs.bangla = it },
                         onDark = { dark = it; prefs.dark = it },
-                        onLogin = { prefs.guest = false; session = session.copy(guest = false) },
-                        onLogout = { prefs.logout(); session = Session("", "", "", false) }
+                        onLogin = { },
+                        onLogout = { doLogout() }
                     )
                 }
             }
@@ -118,7 +148,7 @@ fun MainScaffold(
     var grp by rememberSaveable { mutableStateOf("all") }
     var billFilter by rememberSaveable { mutableStateOf("all") }
     val snack = remember { SnackbarHostState() }
-    val khataLocked = AuthApi.enabled && !session.loggedIn
+    val khataLocked = false
 
     LaunchedEffect(openReq.value) {
         val req = openReq.value ?: return@LaunchedEffect
@@ -330,7 +360,7 @@ fun SafetySheet(act: Actions) {
     val items = listOf(
         Triple(Icons.Filled.CreditCardOff, t.s("No bank or card details", "ব্যাংক বা কার্ডের তথ্য চায় না"), t.s("No card number, account number, Aadhaar, PIN or bank OTP. Ever.", "কার্ড নম্বর, অ্যাকাউন্ট নম্বর, আধার, PIN বা ব্যাংকের OTP কখনো না।")),
         Triple(Icons.Filled.PhoneAndroid, t.s("Your data stays on your phone", "সব তথ্য আপনার ফোনেই থাকে"), t.s("Bills, khata and customer numbers are never uploaded.", "বিল, খাতা আর গ্রাহকের নম্বর কোথাও আপলোড হয় না।")),
-        Triple(Icons.Filled.Email, t.s("Login needs only name + Gmail", "লগইনে শুধু নাম আর Gmail"), t.s("A 6-digit code comes to your Gmail. No password.", "Gmail-এ ৬ সংখ্যার কোড আসে। কোনো পাসওয়ার্ড নেই।")),
+        Triple(Icons.Filled.Lock, t.s("One login for website and app", "ওয়েবসাইট আর অ্যাপে একই লগইন"), t.s("Your ${Config.BRAND} mobile number + password. The password is sent only as a secure code (hash).", "${Config.BRAND}-এর মোবাইল নম্বর আর পাসওয়ার্ড। পাসওয়ার্ড শুধু নিরাপদ কোড (hash) হয়ে যায়।")),
         Triple(Icons.Filled.MoneyOff, t.s("Never takes money", "অ্যাপ কখনো টাকা নেয় না"), t.s("The UPI button only opens your own payment app.", "UPI বোতাম শুধু আপনার নিজের পেমেন্ট অ্যাপ খোলে।")),
         Triple(Icons.Filled.Sms, t.s("No SMS permission", "SMS পড়ার অনুমতি নেই"), t.s("Messages open in your own WhatsApp / SMS app. You press Send.", "মেসেজ আপনার নিজের WhatsApp বা SMS অ্যাপে খোলে, Send আপনি চাপেন।")),
         Triple(Icons.Filled.Warning, t.s("Never share OTP / PIN", "কাউকে OTP বা PIN দেবেন না"), t.s("DueMitra will never call or ask for them.", "DueMitra কখনো ফোন করে এগুলো চাইবে না।"))

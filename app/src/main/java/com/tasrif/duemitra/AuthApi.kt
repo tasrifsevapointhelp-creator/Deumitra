@@ -6,21 +6,42 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Talks to the Google Apps Script server that emails the 6-digit login code.
- * Only the shop owner's name and Gmail are sent. Nothing else ever leaves the phone.
+ * Logs in with the Tasrif Seva Point website account (mobile + password).
+ * The password itself never leaves the phone — only the same one-way hash the website sends.
+ * Nothing about bills, khata or customers is ever sent.
  */
 object AuthApi {
-    data class Res(val ok: Boolean, val msg: String, val token: String = "", val name: String = "")
+    data class Res(
+        val ok: Boolean, val msg: String,
+        val name: String = "", val plan: String = "", val expiry: String = "",
+        val network: Boolean = false
+    )
 
     val enabled: Boolean get() = Config.AUTH_URL.isNotBlank()
 
-    suspend fun sendCode(name: String, email: String): Res =
-        call(mapOf("action" to "send", "name" to name, "email" to email))
+    /** Bangla digits -> English, keep only digits, keep last 10 (drops +91 / 0). */
+    fun cleanPhone(s: String): String {
+        val d = s.map { c -> val i = "০১২৩৪৫৬৭৮৯".indexOf(c); if (i >= 0) ('0' + i) else c }
+            .filter { it.isDigit() }.joinToString("")
+        return if (d.length > 10) d.takeLast(10) else d
+    }
 
-    suspend fun verify(email: String, code: String): Res =
-        call(mapOf("action" to "verify", "email" to email, "code" to code))
+    /** Same hash as the website: sha256(phone:password:scc-v1) */
+    fun hash(phone: String, pass: String): String = Fmt.sha256("$phone:$pass:scc-v1")
+
+    fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    /** Same rule as the website: plan is not Free and expiry date not passed. */
+    fun isPremium(plan: String, expiry: String): Boolean =
+        plan.isNotBlank() && !plan.equals("Free", true) && expiry.isNotBlank() && expiry >= today()
+
+    suspend fun login(phone: String, hash: String): Res =
+        call(mapOf("action" to "login", "phone" to phone, "hash" to hash))
 
     private suspend fun call(params: Map<String, String>): Res = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext Res(false, "no_server")
@@ -47,23 +68,21 @@ object AuthApi {
                 con.disconnect()
                 break
             }
-            val j = JSONObject(body)
-            Res(j.optBoolean("ok"), j.optString("msg"), j.optString("token"), j.optString("name"))
+            // tolerate a JSONP wrapper just in case: cb({...})
+            val s = body.trim().let { b -> val a = b.indexOf('{'); val z = b.lastIndexOf('}'); if (a >= 0 && z > a) b.substring(a, z + 1) else b }
+            val j = JSONObject(s)
+            Res(j.optBoolean("ok"), j.optString("msg"), j.optString("name"), j.optString("plan"), j.optString("expiry"))
         } catch (e: Exception) {
-            Res(false, "network")
+            Res(false, "network", network = true)
         }
     }
 
     fun message(t: Tx, code: String): String = when (code) {
-        "no_server" -> t.s("Login server is not connected yet. Use without login for now.", "লগইন সার্ভার এখনো যুক্ত হয়নি। আপাতত লগইন ছাড়া চালান।")
+        "no_server" -> t.s("Login server is not connected.", "লগইন সার্ভার যুক্ত নেই।")
         "network" -> t.s("No internet or server not reachable. Try again.", "ইন্টারনেট নেই বা সার্ভারে পৌঁছানো যাচ্ছে না। আবার চেষ্টা করুন।")
-        "bad_email" -> t.s("Enter a correct Gmail address", "সঠিক Gmail লিখুন")
-        "bad_name" -> t.s("Enter your name", "আপনার নাম লিখুন")
-        "too_many" -> t.s("Too many tries. Wait 1 hour and try again.", "অনেকবার চেষ্টা হয়েছে। ১ ঘণ্টা পরে আবার চেষ্টা করুন।")
-        "quota" -> t.s("Server is busy today. Try tomorrow or use without login.", "আজ সার্ভার ব্যস্ত। কাল চেষ্টা করুন বা লগইন ছাড়া চালান।")
-        "expired" -> t.s("Code expired. Send a new code.", "কোডের সময় শেষ। নতুন কোড পাঠান।")
-        "wrong" -> t.s("Wrong code. Check and type again.", "কোড মেলেনি। দেখে আবার লিখুন।")
-        "blocked" -> t.s("This account is blocked. Contact support.", "এই অ্যাকাউন্ট বন্ধ আছে। সাপোর্টে যোগাযোগ করুন।")
-        else -> t.s("Something went wrong. Try again.", "কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।")
+        "bad_phone" -> t.s("Enter your 10-digit mobile number", "১০ সংখ্যার মোবাইল নম্বর লিখুন")
+        "bad_pass" -> t.s("Enter your password", "পাসওয়ার্ড লিখুন")
+        "" -> t.s("Wrong mobile number or password.", "মোবাইল নম্বর বা পাসওয়ার্ড মেলেনি।")
+        else -> code   // server already sends a readable (Bangla) message
     }
 }

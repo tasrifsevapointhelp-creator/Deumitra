@@ -346,16 +346,14 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(session.name, fontWeight = FontWeight.Bold)
-                        Text(session.email, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("📱 " + session.email, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val pr = prefs
+                        if (pr.expiry.isNotBlank()) Text("⭐ " + pr.plan + " · " + t.s("valid till ", "মেয়াদ ") + pr.expiry, fontSize = 12.sp, color = Success)
                     }
                     TextButton(onClick = onLogout) { Text(t.s("Log out", "লগআউট"), color = Danger) }
                 }
             } else {
-                Text(t.s("Using without login", "লগইন ছাড়া চালাচ্ছেন"), fontWeight = FontWeight.SemiBold)
-                Text(t.s("Log in with Gmail to use khata and customer messages.", "খাতা আর গ্রাহককে মেসেজ চালাতে Gmail দিয়ে লগইন করুন।"),
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                BigButton(t.s("Log in with Gmail", "Gmail দিয়ে লগইন"), Icons.Filled.Email, Navy, Modifier.fillMaxWidth()) { onLogin() }
+Text(t.s("Not logged in", "লগইন করা নেই"), fontWeight = FontWeight.SemiBold)
             }
         }
 
