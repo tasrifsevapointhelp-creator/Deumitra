@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.tasrif.duemitra.ui
 
@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -56,10 +57,12 @@ fun BillDetailSheet(id: Long, data: AppData, act: Actions) {
     val installedUpi = remember { UPI_APPS.filter { c.packageManager.getLaunchIntentForPackage(it.first) != null } }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TypeIcon(b.type, 52.dp)
+        BillIcon(b, 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(b.name, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val bkD = bankOf(b)
+            if (bkD != null) Text(bkD.full + (if (b.last4.isNotBlank()) " · ••" + b.last4 else ""), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = bkD.color)
             Text("${t.s(bt.en, bt.bn)} · ${t.s(grpOf(b.grp).en, grpOf(b.grp).bn)} · ${t.s(repeatOf(b.repeat).en, repeatOf(b.repeat).bn)}",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -216,6 +219,18 @@ fun BillFormSheet(id: Long, initialType: String?, data: AppData, act: Actions) {
     val ty = type!!
     val bt = billType(ty)
     var name by remember(ty) { mutableStateOf(old?.name ?: t.s(bt.en, bt.bn)) }
+    // credit card: which bank (key from BANKS, or "oth" + typed name) and optional last 4 digits
+    var nameAuto by remember(ty) { mutableStateOf(old == null) }
+    var bankSel by remember { mutableStateOf(
+        when {
+            old == null -> ""
+            old.bank.isNotBlank() && BANKS.any { it.key == old.bank } -> old.bank
+            old.bank.isNotBlank() -> "oth"
+            else -> bankOf(old)?.key?.takeIf { it != "custom" } ?: ""
+        }) }
+    var otherBank by remember { mutableStateOf(if (old != null && old.bank.isNotBlank() && BANKS.none { it.key == old.bank }) old.bank else "") }
+    var last4 by remember { mutableStateOf(old?.last4 ?: "") }
+    fun autoName(short: String) { if (nameAuto && short.isNotBlank()) name = t.s("$short credit card", "$short ক্রেডিট কার্ড") }
     var amount by remember { mutableStateOf(old?.amount?.let { Fmt.money(it).removePrefix("₹") } ?: "") }
     var minDue by remember { mutableStateOf(old?.minDue?.takeIf { it > 0 }?.let { Fmt.money(it).removePrefix("₹") } ?: "") }
     var emiTotal by remember { mutableStateOf(old?.emiTotal?.takeIf { it > 0 }?.toString() ?: "") }
@@ -238,8 +253,39 @@ fun BillFormSheet(id: Long, initialType: String?, data: AppData, act: Actions) {
         IconButton(onClick = act.close) { Icon(Icons.Filled.Close, "close") }
     }
     Spacer(Modifier.height(12.dp))
-    OutlinedTextField(name, { name = it.take(60); err = "" }, label = { Text(t.s("Give it a name", "একটা নাম দিন")) },
-        placeholder = { Text(t.s("e.g. Home electricity", "যেমন: বাড়ির কারেন্ট বিল")) },
+    if (ty == "cc") {
+        Text(t.s("1. Which bank's card?", "১. কোন ব্যাংকের কার্ড?"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BANKS.forEach { bk ->
+                FilterChip(
+                    selected = bankSel == bk.key,
+                    onClick = { bankSel = bk.key; err = ""; autoName(bk.short) },
+                    label = { Text(bk.short, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+                    leadingIcon = { Box(Modifier.size(11.dp).clip(CircleShape).background(bk.color)) },
+                    shape = RoundedCornerShape(50)
+                )
+            }
+            FilterChip(
+                selected = bankSel == "oth",
+                onClick = { bankSel = "oth"; err = ""; autoName(otherBank.trim()) },
+                label = { Text(t.s("Other bank", "অন্য ব্যাংক"), maxLines = 1) },
+                leadingIcon = { Icon(Icons.Filled.Edit, null, Modifier.size(14.dp)) },
+                shape = RoundedCornerShape(50)
+            )
+        }
+        if (bankSel == "oth") {
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(otherBank, { otherBank = it.take(30); err = ""; autoName(it.trim()) },
+                label = { Text(t.s("Bank name", "ব্যাংকের নাম")) },
+                placeholder = { Text(t.s("e.g. Federal Bank", "যেমন: Federal Bank")) },
+                singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+    OutlinedTextField(name, { name = it.take(60); nameAuto = false; err = "" },
+        label = { Text(if (ty == "cc") t.s("Card nickname (to recognise it)", "কার্ডের ডাকনাম (চিনতে সুবিধা)") else t.s("Give it a name", "একটা নাম দিন")) },
+        placeholder = { Text(if (ty == "cc") t.s("e.g. HDFC Millennia — Dad", "যেমন: HDFC Millennia — বাবার") else t.s("e.g. Home electricity", "যেমন: বাড়ির কারেন্ট বিল")) },
         singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
     OutlinedTextField(amount, { amount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(12); err = "" },
@@ -252,6 +298,13 @@ fun BillFormSheet(id: Long, initialType: String?, data: AppData, act: Actions) {
         OutlinedTextField(minDue, { minDue = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(12) },
             label = { Text(t.s("Minimum due (optional)", "ন্যূনতম বকেয়া (ইচ্ছে হলে)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(last4, { last4 = it.filter { ch -> ch.isDigit() }.take(4); err = "" },
+            label = { Text(t.s("Last 4 digits (optional)", "কার্ডের শেষ ৪ সংখ্যা (ইচ্ছে হলে)")) },
+            leadingIcon = { Text("••••", fontWeight = FontWeight.Bold) },
+            supportingText = { Text(t.s("Only the last 4 — never the full card number", "শুধু শেষ ৪টা — পুরো কার্ড নম্বর কখনো নয়"), fontSize = 11.sp) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
     }
     if (ty == "loan") {
@@ -299,6 +352,9 @@ fun BillFormSheet(id: Long, initialType: String?, data: AppData, act: Actions) {
     BigButton(if (old != null) t.s("Save changes", "পরিবর্তন সেভ করুন") else t.s("Save bill", "বিল সেভ করুন"), Icons.Filled.Check, Navy, Modifier.fillMaxWidth()) {
         val a = Fmt.parseAmount(amount)
         when {
+            ty == "cc" && bankSel.isBlank() -> err = t.s("Choose the card's bank", "কোন ব্যাংকের কার্ড, সেটা বেছে নিন")
+            ty == "cc" && bankSel == "oth" && otherBank.isBlank() -> err = t.s("Write the bank name", "ব্যাংকের নাম লিখুন")
+            ty == "cc" && last4.isNotEmpty() && last4.length != 4 -> err = t.s("Last digits must be exactly 4", "শেষের সংখ্যা ঠিক ৪টা দিন, নয়তো খালি রাখুন")
             name.isBlank() -> err = t.s("Give the bill a name", "বিলের একটা নাম দিন")
             a == null || a <= 0 -> err = t.s("Enter the amount", "টাকার পরিমাণ লিখুন")
             rem.isEmpty() -> err = t.s("Choose at least one reminder", "অন্তত একটা রিমাইন্ডার বেছে নিন")
@@ -310,6 +366,8 @@ fun BillFormSheet(id: Long, initialType: String?, data: AppData, act: Actions) {
                     dueDate = due, repeat = rep, grp = grp, note = note.trim(),
                     remind = rem.sortedDescending().joinToString(","),
                     emiTotal = tot, emiDone = done,
+                    bank = if (ty == "cc") (if (bankSel == "oth") otherBank.trim().take(30) else bankSel) else "",
+                    last4 = if (ty == "cc") last4 else "",
                     isPaid = if (old != null && old.isPaid && due >= Fmt.startOfDay(System.currentTimeMillis())) false else (old?.isPaid ?: false)
                 )
                 scope.launch {

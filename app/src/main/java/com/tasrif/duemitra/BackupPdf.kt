@@ -22,7 +22,8 @@ object Backup {
                     put(JSONObject().put("id", b.id).put("type", b.type).put("name", b.name).put("amount", b.amount)
                         .put("minDue", b.minDue).put("dueDate", b.dueDate).put("repeat", b.repeat).put("grp", b.grp)
                         .put("remind", b.remind).put("note", b.note).put("isPaid", b.isPaid)
-                        .put("emiTotal", b.emiTotal).put("emiDone", b.emiDone).put("createdAt", b.createdAt))
+                        .put("emiTotal", b.emiTotal).put("emiDone", b.emiDone).put("createdAt", b.createdAt)
+                        .put("bank", b.bank).put("last4", b.last4))
                 }
             })
             root.put("payments", JSONArray().apply {
@@ -67,7 +68,8 @@ object Backup {
                 db.bills().insert(Bill(o.getLong("id"), o.getString("type"), o.getString("name"), o.getDouble("amount"),
                     o.optDouble("minDue", 0.0), o.getLong("dueDate"), o.optString("repeat", "m"), o.optString("grp", "me"),
                     o.optString("remind", "7,3,1,0"), o.optString("note", ""), o.optBoolean("isPaid", false),
-                    o.optInt("emiTotal", 0), o.optInt("emiDone", 0), o.optLong("createdAt", System.currentTimeMillis())))
+                    o.optInt("emiTotal", 0), o.optInt("emiDone", 0), o.optLong("createdAt", System.currentTimeMillis()),
+                    o.optString("bank", ""), o.optString("last4", "")))
             }
             val pays = root.optJSONArray("payments") ?: JSONArray()
             for (i in 0 until pays.length()) {

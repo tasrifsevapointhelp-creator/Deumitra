@@ -60,6 +60,22 @@ fun TypeIcon(type: String, size: Dp = 42.dp) {
     ) { Icon(bt.icon, contentDescription = null, tint = bt.color, modifier = Modifier.size(size * 0.55f)) }
 }
 
+/** Bill icon — a credit card shows its bank (name + colour), everything else the normal type icon */
+@Composable
+fun BillIcon(b: Bill, size: Dp = 42.dp) {
+    val bk = bankOf(b)
+    if (bk == null) { TypeIcon(b.type, size); return }
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size / 3.4f)).background(bk.color),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            bk.short.take(5).uppercase(), color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+            fontSize = (size.value * (if (bk.short.length <= 3) 0.30f else if (bk.short.length <= 5) 0.22f else 0.18f)).sp
+        )
+    }
+}
+
 @Composable
 fun Avatar(name: String, id: Long, size: Dp = 42.dp) {
     Box(
@@ -161,13 +177,14 @@ fun BillRow(b: Bill, onClick: () -> Unit) {
     val s = billStatus(b, t)
     DCard(Modifier.fillMaxWidth().padding(bottom = 8.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TypeIcon(b.type)
+            BillIcon(b)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val bt = billType(b.type)
+                val cl = cardLabel(b)
                 Text(
-                    "${t.s(bt.en, bt.bn)} · ${t.s(grpOf(b.grp).en, grpOf(b.grp).bn)} · ${Fmt.date(b.dueDate, t.bn, true)}",
+                    (if (cl.isNotEmpty()) "$cl · " else "${t.s(bt.en, bt.bn)} · ") + "${t.s(grpOf(b.grp).en, grpOf(b.grp).bn)} · ${Fmt.date(b.dueDate, t.bn, true)}",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }

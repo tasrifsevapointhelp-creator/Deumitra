@@ -123,6 +123,7 @@ fun HomeScreen(data: AppData, grp: String, onGrp: (String) -> Unit, khataLocked:
             val cards = open.filter { it.type == "cc" }
             if (cards.isNotEmpty()) {
                 SectionTitle(t.s("Credit cards", "ক্রেডিট কার্ড"))
+                if (cards.size > 1) { CardsTotal(cards); Spacer(Modifier.height(10.dp)) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(cards, key = { it.id }) { cc -> CreditCardTile(cc) { act.open(Sheet.BillDetail(cc.id)) } }
                 }
@@ -159,19 +160,55 @@ private fun StatTile(value: String, label: String, color: Color, icon: ImageVect
     }
 }
 
+/** All credit cards together: total due, then how much on each bank */
+@Composable
+private fun CardsTotal(cards: List<Bill>) {
+    val t = tx()
+    val groups = cards.groupBy { bankOf(it)?.full ?: t.s("Bank not chosen", "ব্যাংক বাছা হয়নি") }
+        .map { (k, v) -> Triple(k, v.sumOf { it.amount }, bankOf(v.first())?.color ?: Color(0xFF94A3B8)) }
+        .sortedByDescending { it.second }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(Navy, Teal))).padding(14.dp)
+    ) {
+        Text(t.s("All cards — total due", "সব কার্ড মিলিয়ে মোট বাকি"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        Text(Fmt.money(cards.sumOf { it.amount }), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(6.dp))
+        groups.forEach { (name, sum, col) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(col))
+                Spacer(Modifier.width(8.dp))
+                Text(name, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(Fmt.money(sum), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 @Composable
 private fun CreditCardTile(b: Bill, onClick: () -> Unit) {
     val t = tx()
     val palettes = listOf(listOf(Color(0xFF1E293B), Color(0xFF334155)), listOf(Color(0xFF5B21B6), Color(0xFF7C3AED)), listOf(Color(0xFF0F766E), Color(0xFF0D9488)))
-    val pal = palettes[(b.id % palettes.size).toInt()]
+    val bk = bankOf(b)
+    val pal = if (bk != null) listOf(bk.color.copy(red = bk.color.red * 0.55f, green = bk.color.green * 0.55f, blue = bk.color.blue * 0.55f), bk.color)
+              else palettes[(b.id % palettes.size).toInt()]
     Box(
         Modifier.width(240.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(pal)).clickable { onClick() }.padding(16.dp)
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CreditCard, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(b.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (bk != null) {
+                    Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                        Text(bk.short.take(5).uppercase(), color = bk.color, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                            fontSize = (if (bk.short.length <= 3) 10 else 8).sp)
+                    }
+                } else Icon(Icons.Filled.CreditCard, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(bk?.full ?: b.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = if (bk != null) b.name + (if (b.last4.isNotBlank()) " · ••" + b.last4 else "") else if (b.last4.isNotBlank()) "••" + b.last4 else ""
+                    if (sub.isNotEmpty()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.height(14.dp))
             Text(t.s("Total due", "মোট বকেয়া"), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
@@ -203,7 +240,7 @@ fun BillsScreen(data: AppData, grp: String, onGrp: (String) -> Unit, filter: Str
         val s = q.trim().lowercase()
         list = list.filter {
             val bt = billType(it.type)
-            (it.name + " " + it.note + " " + bt.en + " " + bt.bn).lowercase().contains(s)
+            (it.name + " " + it.note + " " + bt.en + " " + bt.bn + " " + (bankOf(it)?.full ?: "") + " " + it.last4).lowercase().contains(s)
         }
     }
     list = list.sortedWith(compareBy<Bill> { it.isPaid }.thenBy { it.dueDate })

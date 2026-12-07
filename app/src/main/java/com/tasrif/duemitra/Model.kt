@@ -24,7 +24,11 @@ data class Bill(
     val isPaid: Boolean = false,
     val emiTotal: Int = 0,
     val emiDone: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** credit card: bank key from BANKS (e.g. "hdfc") or the bank name typed by the user */
+    val bank: String = "",
+    /** credit card: only the last 4 digits (optional) — never the full card number */
+    val last4: String = ""
 ) {
     fun remindDays(): List<Int> = remind.split(",").mapNotNull { it.trim().toIntOrNull() }
 }
@@ -127,3 +131,52 @@ val AVATAR_COLORS = listOf(
     Color(0xFF0D9488), Color(0xFF7C3AED), Color(0xFFD97706), Color(0xFF2563EB),
     Color(0xFFDB2777), Color(0xFF059669), Color(0xFF4F46E5), Color(0xFFB91C1C)
 )
+
+
+// ---------------- Banks (credit cards) ----------------
+
+data class Bank(val key: String, val short: String, val full: String, val color: Color, val alias: List<String> = emptyList())
+
+val BANKS = listOf(
+    Bank("sbi", "SBI", "SBI Card", Color(0xFF1D4ED8), listOf("sbi", "state bank")),
+    Bank("hdfc", "HDFC", "HDFC Bank", Color(0xFFB91C1C), listOf("hdfc")),
+    Bank("icici", "ICICI", "ICICI Bank", Color(0xFFEA580C), listOf("icici", "amazon pay")),
+    Bank("axis", "Axis", "Axis Bank", Color(0xFF9D174D), listOf("axis", "flipkart")),
+    Bank("kotak", "Kotak", "Kotak Bank", Color(0xFFDC2626), listOf("kotak")),
+    Bank("bob", "BOB", "Bank of Baroda", Color(0xFFF97316), listOf("bob", "baroda")),
+    Bank("idfc", "IDFC", "IDFC First", Color(0xFF7F1D1D), listOf("idfc")),
+    Bank("au", "AU", "AU Small Finance", Color(0xFF6D28D9), listOf("au bank", "au small", "au lit", "au ")),
+    Bank("pnb", "PNB", "Punjab National Bank", Color(0xFF9F1239), listOf("pnb", "punjab national")),
+    Bank("canara", "Canara", "Canara Bank", Color(0xFF0369A1), listOf("canara")),
+    Bank("union", "Union", "Union Bank", Color(0xFF1E3A8A), listOf("union bank")),
+    Bank("bandhan", "Bandhan", "Bandhan Bank", Color(0xFFC2410C), listOf("bandhan")),
+    Bank("indus", "IndusInd", "IndusInd Bank", Color(0xFF881337), listOf("indusind", "indus")),
+    Bank("rbl", "RBL", "RBL Bank", Color(0xFF0F766E), listOf("rbl")),
+    Bank("yes", "YES", "YES Bank", Color(0xFF1E40AF), listOf("yes bank")),
+    Bank("one", "OneCard", "OneCard", Color(0xFF111827), listOf("onecard", "one card")),
+    Bank("amex", "Amex", "American Express", Color(0xFF0E7490), listOf("amex", "american express"))
+)
+
+private val OTHER_BANK_COLORS = listOf(Color(0xFF334155), Color(0xFF0F766E), Color(0xFF5B21B6), Color(0xFF9A3412), Color(0xFF166534))
+
+/** Bank of a credit-card bill. Uses the saved bank; for older bills it guesses from the bill name (e.g. "SBI card"). */
+fun bankOf(b: Bill): Bank? {
+    if (b.type != "cc") return null
+    val saved = b.bank.trim()
+    if (saved.isNotEmpty()) {
+        BANKS.firstOrNull { it.key == saved }?.let { return it }
+        val col = OTHER_BANK_COLORS[(saved.lowercase().sumOf { it.code } % OTHER_BANK_COLORS.size)]
+        return Bank("custom", saved.take(10), saved, col)
+    }
+    val n = " " + b.name.lowercase() + " "
+    return BANKS.firstOrNull { bk -> bk.alias.any { n.contains(" " + it) || n.contains(it + " ") } }
+}
+
+/** Short text for a card: "HDFC · ••4321" */
+fun cardLabel(b: Bill): String {
+    val bk = bankOf(b)
+    return buildString {
+        if (bk != null) append(bk.short)
+        if (b.last4.isNotBlank()) { if (isNotEmpty()) append(" · "); append("••" + b.last4) }
+    }
+}
